@@ -1,0 +1,6 @@
+[pagermate]
+client_key =
+client_secret =
+service_id =
+instance = nagios-production
+critical = false

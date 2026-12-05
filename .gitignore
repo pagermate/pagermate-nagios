@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.coverage
+htmlcov/
+.venv/
+.env
+.env.*
+*.ini
+!*.ini.example
+*.pem
+*.key
+.DS_Store
