@@ -145,6 +145,20 @@ class InputTests(unittest.TestCase):
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_inline_settings_deliver_positional_problem_and_recovery(self):
+        configured = settings()
+        constants = {"CLIENT_KEY": configured.client_key, "CLIENT_SECRET": configured.client_secret,
+                     "SERVICE_ID": configured.service_id, "INSTANCE": configured.instance,
+                     "CRITICAL_DEFAULT": True}
+        with patch.multiple(plugin, **constants), patch.object(plugin, "deliver", side_effect=[{}, {"status": "resolved"}]) as send, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, plugin.main(["PROBLEM", "web-01", "HTTP check", "CRITICAL", "Unavailable"], {}))
+            self.assertEqual(0, plugin.main(["RECOVERY", "web-01", "HTTP check", "OK", "Recovered"], {}))
+        problem, recovery = [call.args[0] for call in send.call_args_list]
+        self.assertEqual("critical", problem["severity"])
+        self.assertEqual("trigger", problem["action"])
+        self.assertEqual("resolve", recovery["action"])
+        self.assertEqual(problem["deduplication_key"], recovery["deduplication_key"])
+
     def write_config(self, folder, **overrides):
         values = vars(settings(**overrides))
         path = Path(folder) / "pagermate.ini"

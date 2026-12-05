@@ -21,7 +21,11 @@ from dataclasses import dataclass
 
 VERSION = "1.0.0"
 ENDPOINT = "https://api.pagermate.com/v1/incident"
-DEFAULT_CONFIG = "/etc/nagios/pagermate.ini"
+CLIENT_KEY = ""
+CLIENT_SECRET = ""
+SERVICE_ID = ""
+INSTANCE = "nagios-production"
+CRITICAL_DEFAULT = False
 MAX_RESPONSE_BYTES = 65536
 RETRYABLE_STATUSES = {408, 429, 500, 502, 503, 504}
 
@@ -54,16 +58,23 @@ class NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def load_settings(filename):
+def load_settings(filename=None):
     parser = configparser.ConfigParser(interpolation=None)
-    try:
-        with Path(filename).open(encoding="utf-8") as handle:
-            mode = stat.S_IMODE(os.fstat(handle.fileno()).st_mode)
-            if os.name == "posix" and mode & 0o027:
-                raise PluginError("Configuration must not be group-writable or accessible to other users; use mode 0640 or 0600.")
-            parser.read_file(handle)
-    except (OSError, UnicodeError, configparser.Error):
-        raise PluginError("Cannot read configuration. Check the INI file and its permissions.") from None
+    if filename is None:
+        parser.read_dict({"pagermate": {
+            "client_key": CLIENT_KEY, "client_secret": CLIENT_SECRET,
+            "service_id": SERVICE_ID, "instance": INSTANCE,
+            "critical": str(CRITICAL_DEFAULT),
+        }})
+    else:
+        try:
+            with Path(filename).open(encoding="utf-8") as handle:
+                mode = stat.S_IMODE(os.fstat(handle.fileno()).st_mode)
+                if os.name == "posix" and mode & 0o027:
+                    raise PluginError("Configuration must not be group-writable or accessible to other users; use mode 0640 or 0600.")
+                parser.read_file(handle)
+        except (OSError, UnicodeError, configparser.Error):
+            raise PluginError("Cannot read configuration. Check the INI file and its permissions.") from None
     if not parser.has_section("pagermate"):
         raise PluginError("Configuration requires a [pagermate] section.")
     section = parser["pagermate"]
@@ -101,7 +112,7 @@ def read_notification(args, environment):
         output = environment.get(prefix + "OUTPUT", "")
     kind, state = kind.strip().upper(), state.strip().upper()
     if not kind:
-        raise PluginError("Notification type is missing. Enable Nagios environment macros or supply positional arguments.")
+        raise PluginError("Notification type is missing. Provide NOTIFICATION HOST CHECK STATE OUTPUT.")
     if kind not in {"PROBLEM", "RECOVERY"}:
         return None
     if not host or not check:
@@ -192,7 +203,7 @@ def deliver(payload):
 def main(argv=None, environment=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("values", nargs="*", metavar="NOTIFICATION HOST CHECK STATE OUTPUT")
-    parser.add_argument("--config", default=DEFAULT_CONFIG, help="INI configuration file (default: %(default)s)")
+    parser.add_argument("--config", help="optional INI configuration instead of settings at the top of the script")
     parser.add_argument("--object-type", choices=("host", "service"), help="object whose Nagios environment macros to read")
     parser.add_argument("--critical", choices=("true", "false"), help="map CRITICAL and DOWN to Critical severity")
     parser.add_argument("--version", action="version", version="%(prog)s " + VERSION)

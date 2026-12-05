@@ -39,34 +39,24 @@ Automatic recovery follows the destination service's **Allow auto resolve** sett
 git clone https://github.com/pagermate/pagermate-nagios.git
 cd pagermate-nagios
 
-sudo install -m 0755 notify-pagermate.py /usr/local/nagios/libexec/notify-pagermate.py
-sudo install -d -o root -g nagios -m 0750 /etc/nagios
-sudo install -o root -g nagios -m 0640 config/pagermate.ini.example /etc/nagios/pagermate.ini
+sudo install -o root -g nagios -m 0750 notify-pagermate.py /usr/local/nagios/libexec/notify-pagermate.py
 ```
 
-Adjust the Nagios account and paths for your installation. Edit `/etc/nagios/pagermate.ini` and fill in the values:
+Adjust the Nagios account and paths for your installation. Edit only the settings at the top of the installed script:
 
-| Setting | Purpose |
-| --- | --- |
-| `client_key` | API client key from PagerMate. |
-| `client_secret` | Secret for that API client. |
-| `service_id` | The destination service's 32-character public ID. |
-| `instance` | A stable, unique name for this Nagios installation, such as `nagios-production`. |
-| `critical` | Set to `true` to map host `DOWN` and service `CRITICAL` to PagerMate Critical. Defaults to `false`. |
+```python
+CLIENT_KEY = "YOUR_PAGERMATE_CLIENT_KEY"
+CLIENT_SECRET = "YOUR_PAGERMATE_CLIENT_SECRET"
+SERVICE_ID = "YOUR_32_CHARACTER_PUBLIC_SERVICE_ID"
+INSTANCE = "nagios-production"
+CRITICAL_DEFAULT = False
+```
 
-Keep the configured file outside the repository. The plugin accepts modes `0640` and `0600`; it rejects group-writable or world-accessible configuration files. The Nagios process must be able to read it.
+Use API credentials and the service ID from PagerMate. Keep `INSTANCE` stable and unique for this Nagios installation. Set `CRITICAL_DEFAULT` to `True` to map host `DOWN` and service `CRITICAL` to Critical by default.
+
+The configured script contains your API secret. Keep it private, outside your checkout, and readable only by root and the Nagios account. Changes take effect on the next invocation.
 
 ## 3. Configure Nagios
-
-### Enable environment macros
-
-Set this in your `nagios.cfg`:
-
-```ini
-enable_environment_macros=1
-```
-
-The supplied commands read Nagios's `NAGIOS_` environment variables directly. Check names and output are not interpolated into shell commands. See the [Nagios environment macro documentation](https://assets.nagios.com/downloads/nagioscore/docs/nagioscore/4/en/macros.html#environmentvars) and [configuration reference](https://assets.nagios.com/downloads/nagioscore/docs/nagioscore/4/en/configmain.html#enable_environment_macros).
 
 ### Add commands and a contact
 
@@ -77,16 +67,20 @@ The file defines these commands:
 ```text
 define command {
     command_name    notify-service-by-pagermate
-    command_line    /usr/bin/python3 /usr/local/nagios/libexec/notify-pagermate.py --object-type service
+    command_line    /usr/bin/python3 /usr/local/nagios/libexec/notify-pagermate.py '$NOTIFICATIONTYPE$' '$HOSTNAME$' '$SERVICEDESC$' '$SERVICESTATE$' '$SERVICEOUTPUT$' --critical false
 }
 
 define command {
     command_name    notify-host-by-pagermate
-    command_line    /usr/bin/python3 /usr/local/nagios/libexec/notify-pagermate.py --object-type host
+    command_line    /usr/bin/python3 /usr/local/nagios/libexec/notify-pagermate.py '$NOTIFICATIONTYPE$' '$HOSTNAME$' '-' '$HOSTSTATE$' '$HOSTOUTPUT$' --critical false
 }
 ```
 
-It also defines a `pagermate` contact with problem and recovery notifications enabled. Add that contact to the hosts and services you want to monitor. For an existing `contacts` list, append `pagermate` rather than replacing your other contacts.
+Keep Nagios's `illegal_macro_output_chars` filtering enabled, including the apostrophe, and use host and service names without shell metacharacters.
+
+The example also includes `-critical` commands with `--critical true` and a `pagermate-critical` contact. Assign either `pagermate` or `pagermate-critical` to each object, not both.
+
+It defines a `pagermate` contact with problem and recovery notifications enabled. Add that contact to the hosts and services you want to monitor. For an existing `contacts` list, append `pagermate` rather than replacing your other contacts.
 
 Ensure the monitored objects also allow recovery notifications:
 
@@ -141,11 +135,10 @@ Use `--critical true` or `--critical false` on an individual command to override
 ## Command-line usage
 
 ```text
-notify-pagermate.py [--config FILE] [--object-type host|service] [--critical true|false]
 notify-pagermate.py [--config FILE] NOTIFICATION HOST CHECK STATE OUTPUT [--critical true|false]
 ```
 
-Environment macros are used when positional arguments are omitted. For positional host notifications, use `-` for `CHECK`.
+For host notifications, use `-` for `CHECK`. No environment-macro configuration is required.
 
 ### Verify problem and recovery delivery
 
@@ -159,7 +152,7 @@ sudo -u nagios /usr/bin/python3 /usr/local/nagios/libexec/notify-pagermate.py \
   RECOVERY web-01 HTTP OK 'HTTP 200'
 ```
 
-For multiple destination services, create separate protected configuration files and select the appropriate file with `--config` in each Nagios command.
+For multiple destination services, use separately configured script copies and commands pointing to each copy. An optional protected INI file can also be selected with `--config`; see [`config/pagermate.ini.example`](config/pagermate.ini.example).
 
 ## Delivery and exit codes
 
